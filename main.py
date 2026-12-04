@@ -65,6 +65,8 @@ def analyse(g):
     }
 
 
+# Composite score: projected level (log) plus engagement, minus
+# spike/decay penalties for one-day surges that do not hold.
 def score(a):
     proj = a["rate"] * math.exp(a["ts"] * 15.0)
     sc = math.log(max(proj, 1.0))
