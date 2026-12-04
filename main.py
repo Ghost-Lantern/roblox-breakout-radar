@@ -11,6 +11,9 @@ favorites share and session length (staying power), penalise one-day
 spikes that decay. The number of picks adapts to the week's platform
 drift: a week where the platform is flat and few games rise gets an empty
 list (nothing broke out); a viral week gets the full 10.
+
+Robustness: one malformed game record never sinks the run -- a game that
+fails to analyse is skipped, and the rest still rank.
 """
 import json
 import math
@@ -35,10 +38,10 @@ def theil_sen(xs, ys):
 
 
 def analyse(g):
-    d = g["daily_visits"]
-    v = g["visits"]
-    f = g["favorites"]
-    s = g["avg_session_min"]
+    d = g.get("daily_visits") or []
+    v = g.get("visits", 0)
+    f = g.get("favorites", 0)
+    s = g.get("avg_session_min", 0.0)
     active = [x for x in d if x > 0]
     na = len(active)
     med = median(active)
@@ -83,9 +86,11 @@ def score(a):
 def week_signals(games):
     ratios = []
     for g in games:
-        if g["visits"] >= 25000:
+        if not isinstance(g, dict):
             continue
-        d = g["daily_visits"]
+        if g.get("visits", 0) >= 25000:
+            continue
+        d = g.get("daily_visits") or []
         h = len(d) // 2
         p = sum(d[:h])
         if p > 0:
@@ -97,7 +102,8 @@ def week_signals(games):
 
 def rank(snap):
     games = snap.get("games", [])
-    elig = [g for g in games if g["visits"] < 25000]
+    elig = [g for g in games
+            if isinstance(g, dict) and g.get("visits", 0) < 25000]
     if not elig:
         return []
     med, frac = week_signals(games)
@@ -109,8 +115,16 @@ def rank(snap):
         k = 7
     else:
         k = 4
-    scored = sorted(((score(analyse(g)), g["id"]) for g in elig),
-                    reverse=True)
+    scored = []
+    for g in elig:
+        try:
+            sc = score(analyse(g))
+        except Exception:
+            continue
+        gid = g.get("id")
+        if gid is not None:
+            scored.append((sc, gid))
+    scored.sort(reverse=True)
     return [gid for _, gid in scored[:k]]
 
 
